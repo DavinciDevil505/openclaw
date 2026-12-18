@@ -3,6 +3,14 @@ import { sha256Hex } from "@openclaw/normalization-core/node-crypto";
 export const OPENAI_RESPONSES_ID_MAX_LENGTH = 64;
 export const OPENAI_RESPONSES_CALL_ID_RE = /^call_[A-Za-z0-9_-]{1,59}$/;
 export const OPENAI_RESPONSES_FUNCTION_CALL_ITEM_ID_RE = /^fc_[A-Za-z0-9_-]{1,61}$/;
+const OPENAI_RESPONSES_CUSTOM_TOOL_CALL_ITEM_ID_RE = /^ctc_[A-Za-z0-9_-]{1,60}$/;
+
+function isOpenAIResponsesToolCallItemId(id: string): boolean {
+  return (
+    OPENAI_RESPONSES_FUNCTION_CALL_ITEM_ID_RE.test(id) ||
+    OPENAI_RESPONSES_CUSTOM_TOOL_CALL_ITEM_ID_RE.test(id)
+  );
+}
 
 export function splitOpenAIFunctionCallPairing(id: string): {
   callId: string;
@@ -46,7 +54,9 @@ export function normalizeOpenAIResponsesFunctionCallId(id: string): string {
     return normalizedCallId;
   }
 
-  const normalizedItemId = normalizeOpenAIResponsesIdPart(itemId, "fc_");
+  const normalizedItemId = isOpenAIResponsesToolCallItemId(itemId)
+    ? itemId
+    : normalizeOpenAIResponsesIdPart(itemId, "fc_");
   return `${normalizedCallId}|${normalizedItemId}`;
 }
 
@@ -58,5 +68,5 @@ export function shouldNormalizeOpenAIResponsesToolCallId(id: string): boolean {
   if (pairing.itemId === undefined) {
     return false;
   }
-  return !OPENAI_RESPONSES_FUNCTION_CALL_ITEM_ID_RE.test(pairing.itemId);
+  return !isOpenAIResponsesToolCallItemId(pairing.itemId);
 }

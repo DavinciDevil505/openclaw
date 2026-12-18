@@ -123,6 +123,7 @@ async function plan(
       webSearchUnconfigured: false,
       hasNativeWebSearch: false,
       codeModeControlsEnabledForRun: surface.codeModeControlsEnabled,
+      codeModeFreeformExecForRun: false,
       codeModeSkills: [],
       computerContextEpoch: { value: 0 },
       spillOwner: { agentId: "main", sessionId: attempt.sessionId },

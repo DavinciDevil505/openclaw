@@ -9,10 +9,11 @@ import {
 } from "@openclaw/llm-core";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import type {
-  ResponseFunctionCallOutputItemList,
   ResponseInput,
+  ResponseInputImage,
   ResponseInputItem,
   ResponseInputMessageContentList,
+  ResponseInputText,
 } from "openai/resources/responses/responses.js";
 import { getAiTransportHost, type AiTransportHost } from "../host.js";
 import { isImageWithMediaPayload } from "../media-payload.js";
@@ -37,6 +38,7 @@ import {
   type ReplayableResponseReasoningItem,
 } from "./openai-responses-contracts.js";
 import { supportsNativeOpenAIResponsesEndpoint } from "./openai-responses-endpoint.js";
+import type { ResponsesFreeformTools } from "./openai-responses-freeform-tools.js";
 import { createResponsesInputReplay } from "./openai-responses-input-replay.js";
 import {
   readOpenAIResponsesItemRecoveryAnchor,
@@ -45,6 +47,7 @@ import {
 } from "./openai-responses-item-recovery.js";
 import {
   normalizeOpenAIResponsesReasoningReplayItem,
+  replayOpenAIResponsesFreeformInput,
   replayOpenAIResponsesToolArguments,
 } from "./openai-responses-replay.js";
 import {
@@ -224,8 +227,10 @@ export type ConvertResponsesMessagesOptions = {
   mutableInput?: boolean;
   completedReplies?: Map<ResponseInputItem, string>;
   onItemRecovery?: () => void;
+  freeformTools?: ResponsesFreeformTools;
 };
 
+type ResponsesToolOutputParts = Array<ResponseInputText | ResponseInputImage>;
 type ResponsesMessageSource = Context["messages"][number] | PreparedSystemPrompt;
 const messageProjections = new WeakMap<ResponsesMessageSource, Map<string, ResponseInput>>();
 
@@ -358,6 +363,9 @@ function convertResponsesMessagesWithStyle(
   let recoveryAnchor = replayPlan.anchor;
   let pastRecoveryBoundary = false;
   const recoveredCalls = recoveryAnchor ? new Set<string>() : undefined;
+  const customCallIds = new Map<string, boolean>();
+  const isCustomToolResult = (msg: { toolCallId: string; toolName: string }) =>
+    customCallIds.get(msg.toolCallId) ?? options?.freeformTools?.has(msg.toolName) === true;
   const replayCallId = (id: string) =>
     recoveryAnchor ? `call_${shortHash(`${recoveryAnchor}:${id}`)}` : id;
   const appendAssistant = createResponsesInputReplay(replayContext);
@@ -497,24 +505,35 @@ function convertResponsesMessagesWithStyle(
           const separatorIndex = block.id.indexOf("|");
           const callId = separatorIndex === -1 ? block.id : block.id.slice(0, separatorIndex);
           const itemIdRaw = separatorIndex === -1 ? undefined : block.id.slice(separatorIndex + 1);
+          const pairedItemId =
+            replayItemIds && seenReplayableReasoning && !isDifferentModel ? itemIdRaw : undefined;
           const itemId =
-            replayItemIds &&
-            (!itemIdRaw?.startsWith("fc_") || (seenReplayableReasoning && !isDifferentModel))
+            replayItemIds && itemIdRaw && !/^(?:fc|ctc)_/.test(itemIdRaw)
               ? itemIdRaw
-              : undefined;
-          const args = replayOpenAIResponsesToolArguments(
-            block,
-            providerStyle,
-            msg.model === model.id && msg.provider === model.provider && msg.api === model.api,
-          );
-          output.push({
-            type: "function_call",
-            ...(itemId && !args.rewritten ? { id: itemId } : {}),
-            call_id: replayCallId(callId),
-            name: block.name,
-            ...(block.async ? { async: true } : {}),
-            arguments: args.value,
-          });
+              : pairedItemId;
+          const sameModel =
+            msg.model === model.id && msg.provider === model.provider && msg.api === model.api;
+          const freeform = options?.freeformTools?.get(block.name);
+          if (freeform) {
+            const input = replayOpenAIResponsesFreeformInput(block, freeform, sameModel);
+            output.push({
+              type: "custom_tool_call",
+              ...(itemId?.startsWith("ctc_") && !input.rewritten ? { id: itemId } : {}),
+              call_id: replayCallId(callId),
+              name: block.name,
+              input: input.value,
+            });
+          } else {
+            const args = replayOpenAIResponsesToolArguments(block, providerStyle, sameModel);
+            output.push({
+              type: "function_call",
+              ...(itemId && !itemId.startsWith("ctc_") && !args.rewritten ? { id: itemId } : {}),
+              call_id: replayCallId(callId),
+              name: block.name,
+              ...(block.async ? { async: true } : {}),
+              arguments: args.value,
+            });
+          }
           previousReasoningHasId = false;
         }
       }
@@ -545,11 +564,11 @@ function convertResponsesMessagesWithStyle(
             normalizeToolCallId(rawCallId, model, model),
           )
         : rawCallId;
-      let output: string | ResponseFunctionCallOutputItemList = hasText
+      let output: string | ResponsesToolOutputParts = hasText
         ? textResult
         : (mediaPlaceholder ?? "(no output)");
       if (hasImages && model.input.includes("image")) {
-        const parts: ResponseFunctionCallOutputItemList = [];
+        const parts: ResponsesToolOutputParts = [];
         let hasExplicitText = false;
         for (const item of msg.content) {
           if (isImageWithMediaPayload(item)) {
@@ -575,11 +594,12 @@ function convertResponsesMessagesWithStyle(
         }
         output = parts;
       }
-      converted.push({
-        type: "function_call_output",
-        call_id: replayCallId(callId),
-        output,
-      });
+      const outputCallId = replayCallId(callId);
+      converted.push(
+        isCustomToolResult(msg)
+          ? { type: "custom_tool_call_output", call_id: outputCallId, output }
+          : { type: "function_call_output", call_id: outputCallId, output },
+      );
     }
     return converted;
   };
@@ -590,6 +610,7 @@ function convertResponsesMessagesWithStyle(
     nativeOpenAI,
     instructionRole,
     model.input.includes("image"),
+    [...(options?.freeformTools?.keys() ?? [])],
   ]);
   for (const msg of replayMessages) {
     if (
@@ -610,6 +631,13 @@ function convertResponsesMessagesWithStyle(
         }
       }
     }
+    if (msg.role === "assistant" && options?.freeformTools) {
+      for (const block of msg.content) {
+        if (block.type === "toolCall") {
+          customCallIds.set(block.id, options.freeformTools.has(block.name));
+        }
+      }
+    }
     const projections = messageProjections.get(msg);
     const reusable =
       immutable &&
@@ -618,9 +646,11 @@ function convertResponsesMessagesWithStyle(
         (immutable.isDeeplyFrozenPlainData(msg) &&
           (typeof msg.content === "string" ||
             !msg.content.some((block) => block.type === "image"))));
+    const outputKind =
+      msg.role === "toolResult" && options?.freeformTools ? `:${isCustomToolResult(msg)}` : "";
     const key = recoveryAnchor
-      ? `${projectionKey}:${msgIndex}:${recoveryAnchor}`
-      : `${projectionKey}:${msgIndex}`;
+      ? `${projectionKey}:${msgIndex}:${recoveryAnchor}${outputKind}`
+      : `${projectionKey}:${msgIndex}${outputKind}`;
     let output = reusable ? projections?.get(key) : undefined;
     if (!output) {
       output = convertMessage(msg, msgIndex);

@@ -1,3 +1,4 @@
+import { supportsResponsesFreeformTools } from "@openclaw/ai/internal/tool-schema";
 import {
   getAgentToolExecutionContext,
   resolveAgentAssistantTurnId,
@@ -152,6 +153,7 @@ export async function prepareEmbeddedAttemptToolBase(params: {
   const toolsAllowWithForcedRuntimeTools = exact?.allow ?? toolRunContext.runtimeToolAllowlist;
   const toolsEnabled = supportsModelTools(attempt.model);
   const isRawModelRun = attempt.modelRun === true || attempt.promptMode === "none";
+  const freeformExec = supportsResponsesFreeformTools(attempt.model);
   const toolSurfaceRuntime = createAgentHarnessToolSurfaceRuntimeCore(
     {
       runtimePlan: attempt.runtimePlan,
@@ -162,6 +164,7 @@ export async function prepareEmbeddedAttemptToolBase(params: {
       sessionKey: params.setup.sandboxSessionKey,
       forceMessageTool: forceDirectMessageTool,
       model: attempt.model,
+      freeformExec,
       modelProvider: attempt.provider,
       modelId: attempt.modelId,
       codeModeOverride: participationDisablesCodeMode(
@@ -629,6 +632,7 @@ export async function prepareEmbeddedAttemptToolBase(params: {
         );
       },
       codeModeControlsEnabledForRun,
+      codeModeFreeformExecForRun: codeModeControlsEnabledForRun && freeformExec,
       codeModeSkills,
       computerContextEpoch,
       spillOwner,

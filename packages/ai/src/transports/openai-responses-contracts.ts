@@ -1,6 +1,7 @@
 import { PROVIDER_POST_DISPATCH_AMBIGUITY_ERROR_CODE, type Api } from "@openclaw/llm-core/types";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
 import type {
+  CustomTool,
   FunctionTool,
   Response as OpenAIResponse,
   ResponseCreateParamsStreaming,
@@ -273,7 +274,7 @@ export type OpenAIResponsesRequestParams = {
   top_p?: number;
   text?: ResponseCreateParamsStreaming["text"];
   service_tier?: ResponseCreateParamsStreaming["service_tier"];
-  tools?: Array<FunctionTool & { async?: boolean }>;
+  tools?: Array<(FunctionTool & { async?: boolean }) | CustomTool>;
   multi_agent?: { enabled?: boolean };
   tool_choice?: ResponseCreateParamsStreaming["tool_choice"];
   reasoning?:

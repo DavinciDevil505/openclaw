@@ -39,6 +39,7 @@ import {
   isResponsesTerminalEventType,
 } from "./openai-responses-contracts.js";
 import { normalizeResponsesFailedEvent, ResponsesStreamFailure } from "./openai-responses-debug.js";
+import { createResponsesFreeformStreamProjector } from "./openai-responses-freeform-tools.js";
 import { encodeTextSignatureV1 } from "./openai-responses-replay-internal.js";
 import { normalizeOpenAIResponsesReasoningReplayItem } from "./openai-responses-replay.js";
 import { adaptResponsesStreamEvent } from "./openai-responses-stream-observer-internal.js";
@@ -96,6 +97,9 @@ export async function processResponsesStream<TApi extends Api>(
   let refused = false;
   let lastTextBlock: TextBlockReference | null = null;
   const blocks = output.content;
+  const projectFreeform = options?.freeformTools
+    ? createResponsesFreeformStreamProjector(options.freeformTools)
+    : undefined;
   const createTextBlock = (item: ResponsesStreamOutputMessage, text: string): TextContent => ({
     type: "text",
     text,
@@ -209,6 +213,7 @@ export async function processResponsesStream<TApi extends Api>(
       type: item.type,
       id: item.id || streamingToolCall?.itemId,
       call_id: item.call_id || streamingToolCall?.callId,
+      input: "input" in item ? item.input : undefined,
     };
     const finalOutputIndex = outputIndex ?? streamingToolCall?.outputIndex;
     if (finalOutputIndex === undefined && !identity.id && !identity.call_id) {
@@ -295,7 +300,12 @@ export async function processResponsesStream<TApi extends Api>(
   );
   try {
     for await (const rawEvent of guardedStream) {
-      const event = adaptResponsesStreamEvent(rawEvent);
+      const wireEvent = adaptResponsesStreamEvent(rawEvent);
+      const event = projectFreeform ? projectFreeform(wireEvent) : wireEvent;
+      if (!event) {
+        notifyLlmRequestActivity(options?.signal, true, RESPONSES_BOOKKEEPING_TIMEOUT_MS);
+        continue;
+      }
       notifyLlmRequestActivity(
         options?.signal,
         outputs.observeEvent(event, outputSlots),
@@ -665,7 +675,10 @@ export async function processResponsesStream<TApi extends Api>(
             event.type === "response.completed" ? prepareTerminalToolCalls(items) : undefined;
           terminal.recoverTerminalOutput(items, completeToolCall);
         }
-        terminalResponse = event.type === "response.completed" ? event.response : null;
+        terminalResponse =
+          wireEvent.type === "response.completed" && event.type === "response.completed"
+            ? wireEvent.response
+            : null;
         if (
           output.stopReason === "stop" &&
           output.content.some((block) => block.type === "toolCall")

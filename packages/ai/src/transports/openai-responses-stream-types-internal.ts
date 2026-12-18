@@ -11,6 +11,7 @@ import type {
 import type { StreamOptions, Usage } from "../types.js";
 import type { FirstStreamEventInternalOptions } from "../utils/stream-first-event-timeout.js";
 import type { OpenAIResponsesReasoningReplayMetadata } from "./openai-responses-contracts.js";
+import type { ResponsesFreeformTools } from "./openai-responses-freeform-tools.js";
 
 type ResponsesTextContentPart =
   | ResponseOutputMessage["content"][number]
@@ -38,6 +39,7 @@ export type OpenAIResponsesStreamEvent =
 export type ResponsesStreamOptions = FirstStreamEventInternalOptions & {
   canRetryIdentityConflict?: () => boolean;
   asyncToolExecution?: boolean;
+  freeformTools?: ResponsesFreeformTools;
   onProviderToolResult?: ProviderToolResultObserver;
   getResponseHeaders?: () => Headers | undefined;
   serviceTier?: ResponseCreateParamsStreaming["service_tier"];

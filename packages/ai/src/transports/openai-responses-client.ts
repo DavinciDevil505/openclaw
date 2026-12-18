@@ -38,6 +38,7 @@ import {
   supportsNativeOpenAIResponsesEndpoint,
   hasPersistentReasoningRoute,
 } from "./openai-responses-endpoint.js";
+import { resolveResponsesFreeformTools } from "./openai-responses-freeform-tools.js";
 import {
   isTimingItem,
   preserveCompactedTransition,
@@ -71,7 +72,7 @@ import {
   withResponsesRequestAcceptance,
 } from "./openai-responses-request-lifecycle.js";
 import { projectResponsesSteeringInput } from "./openai-responses-steering.js";
-import { hasOnlyResponsesFunctionTools } from "./openai-responses-stream-errors.js";
+import { hasOnlyResponsesClientTools } from "./openai-responses-stream-errors.js";
 import { processResponsesStream } from "./openai-responses-stream-internal.js";
 import { observeResponsesStream } from "./openai-responses-stream-observer-internal.js";
 import { RESPONSES_BOOKKEEPING_TIMEOUT_MS } from "./openai-responses-stream-slots-internal.js";
@@ -576,7 +577,7 @@ function createResponsesTransportExecutor(config: {
             model,
             {
               canRetryIdentityConflict: () =>
-                hasOnlyResponsesFunctionTools(
+                hasOnlyResponsesClientTools(
                   transport === "websocket" ? websocketBaseline : continuationBaseline,
                 ),
               ...config.pricingOptions?.(responsesOptions, model, client.baseURL),
@@ -595,6 +596,7 @@ function createResponsesTransportExecutor(config: {
                 sessionId: options?.sessionId,
               }),
               asyncToolExecution: asyncTools,
+              freeformTools: resolveResponsesFreeformTools(model, context.tools),
               getResponseHeaders: () => responseHeaders,
               onProviderToolResult: providerToolResultObserver.get(options),
               ...responseModelTracker.terminalOptions,

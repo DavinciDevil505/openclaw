@@ -31,6 +31,10 @@ import {
   type OpenAIResponsesRequestParams,
 } from "./openai-responses-contracts.js";
 import {
+  projectResponsesFreeformToolChoice,
+  resolveResponsesFreeformTools,
+} from "./openai-responses-freeform-tools.js";
+import {
   assertCompactedDeadlineRebuild,
   captureCompactedDeadlineEvidence,
 } from "./openai-responses-input-replay.js";
@@ -171,6 +175,7 @@ export function prepareCompactedInput(
   const completedReplies = new Map<ResponseInputItem, string>();
   const input = convertResponsesMessages(model, context, OPENAI_RESPONSES_TOOL_CALL_PROVIDERS, {
     ...conversion,
+    freeformTools: resolveResponsesFreeformTools(model, context.tools),
     completedReplies,
     onItemRecovery: () => {
       recovered = true;
@@ -231,10 +236,12 @@ export function buildOpenAIResponsesParams(
     : options?.takeCompactedInput?.(model, context, conversion, onItemRecovery);
   const admitted = options?.missingCompactedDeadline;
   const completedReplies = !prepared && admitted ? new Map<ResponseInputItem, string>() : undefined;
+  const freeformTools = resolveResponsesFreeformTools(model, context.tools);
   const messages =
     prepared ??
     convertResponsesMessages(model, context, OPENAI_RESPONSES_TOOL_CALL_PROVIDERS, {
       ...conversion,
+      freeformTools,
       replayMode,
       onItemRecovery,
       completedReplies,
@@ -319,6 +326,7 @@ export function buildOpenAIResponsesParams(
       strict,
       model,
       conversion.mutableInput,
+      freeformTools,
     );
     if (
       converted.length > 0 ||
@@ -329,7 +337,7 @@ export function buildOpenAIResponsesParams(
     if (options?.toolChoice) {
       const toolChoice = reconcileOpenAIResponsesToolChoice(options.toolChoice, projection);
       if (toolChoice !== undefined) {
-        params.tool_choice = toolChoice;
+        params.tool_choice = projectResponsesFreeformToolChoice(toolChoice, freeformTools);
       }
     }
   }

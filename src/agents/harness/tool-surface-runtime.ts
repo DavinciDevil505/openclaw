@@ -44,6 +44,7 @@ export type AgentHarnessToolSurfaceRuntimeParams = Omit<
   forceMessageTool?: boolean;
   isRawModelRun?: boolean;
   model?: { contextWindow?: number };
+  freeformExec?: boolean;
   contextTokenBudget?: number;
   modelToolsEnabled: boolean;
   supportsDeferredToolCalls?: boolean;
@@ -181,6 +182,7 @@ export function createAgentHarnessToolSurfaceRuntimeFromPlan(
     const participationCeiling = pluginExecutionAuthority?.participationCeiling;
     const gateParticipation =
       participationCeiling && createParticipationToolGate(participationCeiling, getPluginToolMeta);
+    const freeformExec = codeModeControlsEnabled && params.freeformExec === true;
     const createdControls = createControls
       ? createControls({
           ...params,
@@ -194,6 +196,7 @@ export function createAgentHarnessToolSurfaceRuntimeFromPlan(
           executeTool: prepared?.executeTool ?? params.executeTool,
           toolExecutionAllow: prepared?.toolExecutionAllow,
           codeModeSkills,
+          freeformExec,
         })
       : [];
     const controls =
@@ -245,6 +248,7 @@ export function createAgentHarnessToolSurfaceRuntimeFromPlan(
                 sessionKey: params.sessionKey,
                 contextTokenBudget: params.contextTokenBudget ?? params.model?.contextWindow,
                 toolSearchConfig,
+                freeformExec,
               }
             : undefined,
       }),

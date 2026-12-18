@@ -1,4 +1,6 @@
+import { defineResponsesFreeformToolParameters } from "@openclaw/ai/internal/tool-schema";
 import { expect, it } from "vitest";
+import { resolveResponsesFreeformTools } from "../../../packages/ai/src/transports/openai-responses-freeform-tools.js";
 import { isAgentToolExecutionAvailable } from "../agent-tool-availability.js";
 import { createStubTool } from "../test-helpers/agent-tool-stubs.js";
 import { COMPUTER_TOOL_ACTIONS, createComputerToolSchema } from "../tools/computer-tool-schema.js";
@@ -8,6 +10,7 @@ import {
   selectCompatibleSessionFork,
   type SessionForkPin,
 } from "./session-fork-request.js";
+import { parseToolSurfaceCheckpoint } from "./session-tool-checkpoint.js";
 import { describeSessionToolDefinition } from "./session-tool-definition.js";
 
 const responses = { api: "openai-responses" as const, allowedTools: [] };
@@ -192,6 +195,38 @@ it("retains pinned schema bytes when an equivalent rebuilt tool orders its field
   expect(JSON.stringify(listed!.parameters)).toBe(JSON.stringify(pin.tools[0]!.parameters));
   expect(listed!.execute).toBe(tool.execute);
 });
+
+it.each([
+  [true, false, ["exec"]],
+  [false, false, []],
+  [true, true, ["exec"]],
+  [false, true, []],
+] as const)(
+  "keeps the saved exec wire kind after a reload (freeform pin %s, prewarm %s)",
+  (freeformPin, cachePrewarm, expected) => {
+    const format = { pragma: "// @exec:", sourceField: "code" };
+    const schema = () => ({ type: "object", properties: { code: { type: "string" } } });
+    const exec = (parameters: object) => ({
+      ...createStubTool("exec"),
+      description: "x",
+      parameters,
+    });
+    const live = exec(defineResponsesFreeformToolParameters(schema(), format));
+    const pinned = describeSessionToolDefinition(freeformPin ? live : exec(schema()));
+    const restored = parseToolSurfaceCheckpoint(structuredClone({ tools: [pinned] }));
+    const [listed] = listSessionForkTools({ prefix: "System", tools: restored!.tools }, [live], {
+      cachePrewarm: cachePrewarm || undefined,
+    });
+    const model = {
+      provider: "openai",
+      api: "openai-responses",
+      baseUrl: "https://api.openai.com/v1",
+    };
+    expect([
+      ...(resolveResponsesFreeformTools(model as never, [listed!] as never)?.keys() ?? []),
+    ]).toEqual(expected);
+  },
+);
 
 it("replays only the source tool definitions when discovery changes before a cache prewarm", () => {
   const computer = {

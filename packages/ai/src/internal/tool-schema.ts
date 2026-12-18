@@ -7,6 +7,11 @@ export * from "../providers/openai-tool-schema.js";
 export { prepareOpenAIFunctionTool } from "../providers/openai-function-tool.js";
 export * from "../providers/schema-keyword-strip.js";
 export * from "../providers/tool-schema-depth.js";
+export {
+  defineResponsesFreeformToolParameters,
+  readResponsesFreeformToolFormat,
+  supportsResponsesFreeformTools,
+} from "../transports/openai-responses-freeform-tools.js";
 export { SCHEMA_MAP_KEYS, SCHEMA_NESTED_KEYS } from "../providers/schema-walk.js";
 export {
   projectRuntimeToolInputSchema,

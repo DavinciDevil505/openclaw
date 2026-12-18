@@ -107,7 +107,7 @@ function readCodeModePayloadToolIdentities(payload: unknown): string[] {
       }
     }
     const type = readToolPayloadField(tool, "type");
-    if (typeof type === "string" && type !== "function") {
+    if (typeof type === "string" && type !== "function" && type !== "custom") {
       identities.push(`hosted:${type}`);
     }
     return identities;

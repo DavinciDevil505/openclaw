@@ -1,8 +1,12 @@
 import { SYSTEM_PROMPT_CACHE_BOUNDARY } from "@openclaw/ai/internal/shared";
-import { publishRuntimeToolInputSchema } from "@openclaw/ai/internal/tool-schema";
+import {
+  defineResponsesFreeformToolParameters,
+  publishRuntimeToolInputSchema,
+} from "@openclaw/ai/internal/tool-schema";
 import { stableStringify } from "@openclaw/normalization-core";
 import { sha256Hex } from "@openclaw/normalization-core/node-crypto";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { resolveResponsesFreeformTools } from "../../../packages/ai/src/transports/openai-responses-freeform-tools.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import { bindAgentToolListingScope, bindAgentToolNodeInvocation } from "../agent-tool-metadata.js";
 import type { CodeModeConfig } from "../code-mode-config.types.js";
@@ -848,6 +852,62 @@ describe("session tool surface", () => {
     fixture.prepare(prompt, entries).commit();
     await fixture.persist(entries);
   }
+
+  it.each([false, true])(
+    "keeps freeform exec on an unchanged pin (restored=%s)",
+    async (restored) => {
+      const entries: SessionEntry[] = [];
+      const format = { pragma: "// @exec:", sourceField: "code" };
+      const schema = () => ({ type: "object", properties: { code: { type: "string" } } });
+      const exec = (description: string) =>
+        tool("exec", description, defineResponsesFreeformToolParameters(schema(), format));
+      const model = {
+        provider: "openai",
+        api: "openai-responses",
+        baseUrl: "https://api.openai.com/v1",
+      } as never;
+      surface([exec("freeform")], entries);
+      await persist(entries);
+      if (restored) {
+        fixture.reload();
+      }
+      const live = exec("freeform");
+      const [bound] = surface([live], entries);
+      expect(JSON.stringify(bound!.parameters)).toBe(JSON.stringify(schema()));
+      expect([...(resolveResponsesFreeformTools(model, [bound!] as never)?.keys() ?? [])]).toEqual([
+        "exec",
+      ]);
+    },
+  );
+
+  it.each([false, true])(
+    "keeps a JSON exec pin function-shaped after freeform ships (restored=%s)",
+    async (restored) => {
+      const entries: SessionEntry[] = [];
+      const schema = () => ({ type: "object", properties: { code: { type: "string" } } });
+      surface([tool("exec", "json", schema())], entries);
+      await persist(entries);
+      if (restored) {
+        fixture.reload();
+      }
+      const live = tool(
+        "exec",
+        "freeform",
+        defineResponsesFreeformToolParameters(schema(), {
+          pragma: "// @exec:",
+          sourceField: "code",
+        }),
+      );
+      const [bound] = surface([live], entries);
+      expect(bound!.description).toBe("json");
+      const model = {
+        provider: "openai",
+        api: "openai-responses",
+        baseUrl: "https://api.openai.com/v1",
+      } as never;
+      expect(resolveResponsesFreeformTools(model, [bound!] as never)).toBeUndefined();
+    },
+  );
 
   it.each([false, true])(
     "pins initial computer capabilities across turns (restored=%s)",

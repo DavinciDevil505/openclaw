@@ -420,6 +420,7 @@ async function runEmbeddedAttemptOwned(
           modelToolsEnabled: toolsEnabled,
           skillsPrompt,
           codeModeActive: codeModeControlsEnabledForRun,
+          codeModeFreeformExec: preparedToolBase.codeModeFreeformExecForRun,
           webSearchUnconfigured: () => preparedToolBase.webSearchUnconfigured,
           toolSearchCatalogRef,
           toolSearchDirectoryEnabled:

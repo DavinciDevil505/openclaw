@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { afterAll, afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
+import { buildOpenAIResponsesParams } from "../../packages/ai/src/transports/openai-responses-params-internal.js";
 import type { OpenClawConfig } from "../config/config.js";
 import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot } from "../config/io.js";
 import { deriveSessionMetaPatch } from "../config/sessions/metadata.js";
@@ -44,6 +45,7 @@ import {
   persistSessionSystemPrompt,
   prepareSessionSystemPrompt,
   prepareSessionToolSurface,
+  readSessionSentTools,
   retainEmbeddedSessionPromptState,
 } from "./embedded-agent-runner/session-prompt-state.js";
 import { resolveSessionToolPolicyDigest } from "./embedded-agent-runner/session-tool-checkpoint.js";
@@ -1278,4 +1280,68 @@ it("keeps the owner's Code Mode write tools when a read-only participant starts 
   expect(guestAgain.visible.some(isCodeModeControlTool)).toBe(true);
   expect(guestAgain.toolPolicy).toBe(ownerTurn.toolPolicy);
   expect(surface(guestAgain.tools)).toEqual(surface(ownerTurn.tools));
+});
+
+it("sends the same freeform exec declaration when compaction reloads the tool checkpoint", async () => {
+  const { operator, sessionConfig } = await webchatSession();
+  const codeModeConfig: OpenClawConfig = {
+    ...sessionConfig,
+    tools: { ...sessionConfig.tools, codeMode: { enabled: true, executor: "quickjs" } },
+  };
+  setRuntimeConfigSnapshot(codeModeConfig);
+  const sessionId = "freeform-compaction-reload";
+  const lease = retainEmbeddedSessionPromptState(sessionId);
+  onTestFinished(() => {
+    lease[Symbol.dispose]();
+    clearEmbeddedSessionPromptStates([sessionId]);
+  });
+  const entries: SessionEntry[] = [];
+  const runtime = createAgentHarnessToolSurfaceRuntimeCore({
+    config: codeModeConfig,
+    agentId: "main",
+    sessionKey: operator.sessionKey,
+    modelToolsEnabled: true,
+    freeformExec: true,
+  });
+  onTestFinished(runtime.cleanup);
+  const routeKey = "openai/gpt-test/openai-responses";
+  prepareSessionSystemPrompt({
+    state: lease.state,
+    routeKey,
+    systemPrompt: "Base.",
+    entries,
+  }).commit();
+  const built = createOpenClawCodingTools({ ...operator, config: codeModeConfig });
+  const live = prepareSessionToolSurface({
+    state: lease.state,
+    routeKey,
+    toolPolicy: "freeform",
+    entries,
+    tools: runtime.compactTools(built, { localModelLeanApplied: true }).tools,
+    sessionId,
+  });
+  await persistSessionSystemPrompt(lease.state, (customType, data) => {
+    entries.push({
+      type: "custom",
+      customType,
+      data: structuredClone(data),
+      id: `checkpoint-${entries.length}`,
+      parentId: null,
+      timestamp: "2026-12-18T00:00:00Z",
+    });
+  });
+  const model = {
+    id: "gpt-test",
+    provider: "openai",
+    api: "openai-responses",
+    baseUrl: "https://api.openai.com/v1",
+    input: ["text"],
+  } as never;
+  const declarations = (tools: typeof live) =>
+    buildOpenAIResponsesParams(model, { messages: [], tools }, undefined).tools;
+  const sent = declarations(live);
+  expect(sent).toContainEqual(expect.objectContaining({ type: "custom", name: "exec" }));
+  const reloaded = readSessionSentTools(entries) ?? [];
+  expect(reloaded.map((tool) => tool.name)).toEqual(live.map((tool) => tool.name));
+  expect(declarations(reloaded)).toEqual(sent);
 });

@@ -171,6 +171,7 @@ export function createAgentHarnessPromptToolPolicy<T extends NamedTool>(params: 
     contextTokenBudget?: number;
     usageRanking?: ToolUsageRankingSnapshot;
     toolSearchConfig?: ToolSearchConfig;
+    freeformExec?: boolean;
   };
 }) {
   const baselineTools = [...params.tools];

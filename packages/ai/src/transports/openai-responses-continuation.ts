@@ -102,6 +102,18 @@ function requestWithoutInput(request: ResponsesContinuationRequest): ResponsesCo
   return { ...rest, metadata };
 }
 
+function isResponsesToolCallItem<T extends { type?: unknown }>(
+  item: T,
+): item is T & { type: "function_call" | "custom_tool_call" } {
+  return item.type === "function_call" || item.type === "custom_tool_call";
+}
+
+function isResponsesToolOutputItem<T extends { type?: unknown }>(
+  item: T,
+): item is T & { type: "function_call_output" | "custom_tool_call_output" } {
+  return item.type === "function_call_output" || item.type === "custom_tool_call_output";
+}
+
 function canonicalizeToolCallId(callId: unknown, itemId: unknown): unknown {
   if (typeof callId !== "string") {
     return callId;
@@ -117,7 +129,7 @@ type ResponsesContinuationToolCall = { callId: string; itemId?: string };
 
 function responseToolCalls(items: readonly unknown[]): ResponsesContinuationToolCall[] {
   return items.flatMap((item) => {
-    if (!isRecord(item) || item.type !== "function_call" || typeof item.call_id !== "string") {
+    if (!isRecord(item) || !isResponsesToolCallItem(item) || typeof item.call_id !== "string") {
       return [];
     }
     return [{ callId: item.call_id, ...(typeof item.id === "string" ? { itemId: item.id } : {}) }];
@@ -174,15 +186,14 @@ export function recordResponsesContinuationState(
       continue;
     }
     const owner = ownerByReplayShape.get(item.call_id);
-    if (item.type === "function_call") {
+    if (isResponsesToolCallItem(item)) {
       replayedCallIds.add(item.call_id);
     }
-    const positions =
-      item.type === "function_call"
-        ? lastCallPosition
-        : item.type === "function_call_output"
-          ? lastOutputPosition
-          : undefined;
+    const positions = isResponsesToolCallItem(item)
+      ? lastCallPosition
+      : isResponsesToolOutputItem(item)
+        ? lastOutputPosition
+        : undefined;
     if (positions && owner !== undefined && owner !== null) {
       positions.set(owner, inputIndex);
     }
@@ -216,8 +227,8 @@ function normalizeAssistantReplayInput(
       return { type: "reasoning" };
     }
     if (
-      item.type !== "function_call" &&
-      item.type !== "function_call_output" &&
+      !isResponsesToolCallItem(item) &&
+      !isResponsesToolOutputItem(item) &&
       !(item.type === "message" && item.role === "assistant")
     ) {
       return item;
@@ -244,7 +255,7 @@ function normalizeAssistantReplayInput(
       return item;
     }
     const { id: rawId, status: _status, ...stableItem } = item;
-    if (item.type === "function_call_output") {
+    if (isResponsesToolOutputItem(item)) {
       if ("id" in item) {
         stableItem.id = item.id;
       }
@@ -254,7 +265,7 @@ function normalizeAssistantReplayInput(
     }
     if ("call_id" in stableItem) {
       const itemId =
-        item.type === "function_call" && !(fromResponse && ignoreCachedItemIds) ? rawId : undefined;
+        isResponsesToolCallItem(item) && !(fromResponse && ignoreCachedItemIds) ? rawId : undefined;
       stableItem.call_id = canonicalizeToolCallId(stableItem.call_id, itemId);
     }
     if (fromResponse && item.type === "function_call") {
@@ -299,7 +310,7 @@ function normalizeContinuationHistory(
       continue;
     }
     let callId: number | string;
-    if (item.type === "function_call") {
+    if (isResponsesToolCallItem(item)) {
       if (typeof normalizedItem.call_id !== "string") {
         return undefined;
       }
@@ -309,7 +320,7 @@ function normalizeContinuationHistory(
       }
       callId = callOwner;
       callIndex += 1;
-    } else if (item.type === "function_call_output" && typeof item.call_id === "string") {
+    } else if (isResponsesToolOutputItem(item) && typeof item.call_id === "string") {
       const owner = ownerByReplayShape.get(item.call_id);
       if (owner === null) {
         return undefined;
@@ -567,7 +578,7 @@ export function resolveResponsesContinuationRequest(
       if (!isRecord(previousItem) || !isRecord(currentItem)) {
         continue;
       }
-      if (previousItem.type === "function_call" && currentItem.type === "function_call") {
+      if (isResponsesToolCallItem(previousItem) && isResponsesToolCallItem(currentItem)) {
         if (
           typeof previousItem.call_id === "string" &&
           typeof currentItem.call_id === "string" &&
@@ -580,8 +591,8 @@ export function resolveResponsesContinuationRequest(
         }
       }
       if (
-        previousItem.type === "function_call_output" &&
-        currentItem.type === "function_call_output" &&
+        isResponsesToolOutputItem(previousItem) &&
+        isResponsesToolOutputItem(currentItem) &&
         typeof previousItem.call_id === "string" &&
         typeof currentItem.call_id === "string" &&
         currentItem.call_id !== previousItem.call_id &&
@@ -605,7 +616,7 @@ export function resolveResponsesContinuationRequest(
   const pendingToolCalls = continuation.pendingToolCalls ?? [];
   const currentResponseCalls = responseToolCalls(cachedResponseItems);
   const replayedCalls = replayedToolRoundInput.filter(
-    (item): item is Record<string, unknown> => isRecord(item) && item.type === "function_call",
+    (item): item is Record<string, unknown> => isRecord(item) && isResponsesToolCallItem(item),
   );
   if (currentResponseCalls.length !== replayedCalls.length) {
     return { request, continuationStatus: "history_changed" };
@@ -627,11 +638,7 @@ export function resolveResponsesContinuationRequest(
 
   const restoredInput: unknown[] = [];
   for (const item of delta) {
-    if (
-      !isRecord(item) ||
-      item.type !== "function_call_output" ||
-      typeof item.call_id !== "string"
-    ) {
+    if (!isRecord(item) || !isResponsesToolOutputItem(item) || typeof item.call_id !== "string") {
       restoredInput.push(item);
       continue;
     }
@@ -770,12 +777,12 @@ function compactedToolBaseline(
   }
   const lastResponseItems = state.lastResponseItems.filter((item) => item.type !== "reasoning");
   const calls = responseToolCalls(lastResponseItems);
-  const lastCall = input.findLastIndex((item) => item.type === "function_call");
+  const lastCall = input.findLastIndex(isResponsesToolCallItem);
   const start = lastCall + 1 - lastResponseItems.length;
   if (!calls.length || start < 0) {
     return undefined;
   }
-  const results = input.slice(lastCall + 1).filter((item) => item.type === "function_call_output");
+  const results = input.slice(lastCall + 1).filter(isResponsesToolOutputItem);
   if (
     results.length !== calls.length ||
     calls.some((call, i) => !toolCallReplayShapes(call).includes(results[i]?.call_id ?? ""))
@@ -812,7 +819,7 @@ function persistentTransitionIndex(
       replied = false;
     } else if (isTimingItem(item)) {
       timed = true;
-    } else if (("role" in item && item.role === "assistant") || item.type === "function_call") {
+    } else if (("role" in item && item.role === "assistant") || isResponsesToolCallItem(item)) {
       replied = !completedReplies || completedReplies.has(index);
     }
   }

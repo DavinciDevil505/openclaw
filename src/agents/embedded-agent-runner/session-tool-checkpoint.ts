@@ -1,3 +1,4 @@
+import { defineResponsesFreeformToolParameters } from "@openclaw/ai/internal/tool-schema";
 import { stableStringify } from "@openclaw/normalization-core";
 import { sha256Hex } from "@openclaw/normalization-core/node-crypto";
 import { isRecord } from "@openclaw/normalization-core/record-coerce";
@@ -55,6 +56,18 @@ function checkpointNames(value: unknown) {
     : undefined;
 }
 
+function restoreFreeformTool(tool: ToolDefinition) {
+  const { freeform, parameters } = tool;
+  if (
+    isRecord(parameters) &&
+    typeof freeform?.pragma === "string" &&
+    typeof freeform.sourceField === "string"
+  ) {
+    defineResponsesFreeformToolParameters(parameters, freeform);
+  }
+  return tool;
+}
+
 export function parseToolSurfaceCheckpoint(data: unknown) {
   return isRecord(data) && Array.isArray(data.tools)
     ? {
@@ -65,7 +78,7 @@ export function parseToolSurfaceCheckpoint(data: unknown) {
         requesterMcpListingKey:
           typeof data.requesterMcpListingKey === "string" ? data.requesterMcpListingKey : undefined,
         // SAFETY: the session prompt owner alone writes the tool definitions and publication listing checkpoint.
-        tools: data.tools as ToolDefinition[],
+        tools: (data.tools as ToolDefinition[]).map(restoreFreeformTool),
         unresolvedToolNames: checkpointNames(data.unresolvedToolNames),
         reservedNodeNames: checkpointNames(data.reservedNodeNames),
         // SAFETY: the session prompt owner alone checkpoints PublicationListing values; older pins omit the field.

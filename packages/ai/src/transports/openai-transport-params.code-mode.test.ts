@@ -111,3 +111,15 @@ it.each<[unknown[], ReadonlySet<string> | undefined]>([
 it("fails closed when the asserted payload tools getter throws", () => {
   expectViolation(withThrowingGetter("tools"));
 });
+
+it("reports a freeform client tool as client-owned, not hosted", () => {
+  const observations: unknown[] = [];
+  const payload = payloadWith({ type: "custom", name: "exec" }, hosted("web_search"));
+  enforceSurface(payload, visible, hostedTypes, (observation) => observations.push(observation));
+  expect(observations).toEqual([
+    {
+      beforeToolIdentities: ["client:exec", "hosted:web_search"],
+      afterToolIdentities: ["client:exec", "hosted:web_search"],
+    },
+  ]);
+});

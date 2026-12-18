@@ -40,10 +40,15 @@ type ResponsesOutputIdentityItem = {
   type: string;
   id?: string | null;
   call_id?: string | null;
+  input?: unknown;
 };
+
+const wireType = (item: ResponsesOutputIdentityItem) =>
+  typeof item.input === "string" ? "custom_tool_call" : item.type;
 
 type ResponsesOutputState = {
   type: string;
+  wireType: string;
   callId?: string | null;
   outputIndex?: number;
   contentIndex: number;
@@ -100,13 +105,13 @@ export function createResponsesOutputTracker(
       return undefined;
     }
     if (
-      output.type !== item.type ||
+      output.wireType !== wireType(item) ||
       (output.callId && item.call_id && output.callId !== item.call_id)
     ) {
       throw new ResponsesOutputIdentityError({
         outputIndex,
-        expectedType: output.type,
-        actualType: item.type,
+        expectedType: output.wireType,
+        actualType: wireType(item),
         completed: output.completed,
         completedToolCall: [...outputs.values()].some(
           (candidate) => candidate.type === "function_call" && candidate.completed,
@@ -201,6 +206,7 @@ export function createResponsesOutputTracker(
     ): void {
       const output: ResponsesOutputState = get(item, outputIndex) ?? {
         type: item.type,
+        wireType: wireType(item),
         contentIndex,
         completed,
       };

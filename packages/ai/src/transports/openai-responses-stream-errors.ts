@@ -12,14 +12,14 @@ export function isResponsesProviderTool(item: { type: string }): boolean {
   return outputType(item.type) === "other";
 }
 
-export function hasOnlyResponsesFunctionTools(
-  request: Record<string, unknown> | undefined,
-): boolean {
+export function hasOnlyResponsesClientTools(request: Record<string, unknown> | undefined): boolean {
   return (
     request !== undefined &&
     (request.tools === undefined ||
       (Array.isArray(request.tools) &&
-        request.tools.every((tool) => isRecord(tool) && tool.type === "function")))
+        request.tools.every(
+          (tool) => isRecord(tool) && (tool.type === "function" || tool.type === "custom"),
+        )))
   );
 }
 

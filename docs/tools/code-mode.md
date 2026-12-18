@@ -37,7 +37,12 @@ separate implementations:
 - OpenClaw Code Mode runs in the generic OpenClaw agent runtime and is
   enabled through global, agent, or model activation settings. Its `exec`
   tool takes a JSON `{ code }` payload with an optional `title`, executed by
-  the selected Node or QuickJS executor.
+  the selected Node or QuickJS executor. On the native OpenAI Responses API
+  (`openai` provider at `https://api.openai.com/v1`), OpenClaw sends `exec`
+  in the same freeform-grammar shape as Codex: the model writes raw
+  JavaScript, with an optional first-line `// @exec: {"title":"..."}` pragma.
+  Hooks, approvals and transcripts still see the parsed `{ code, title }`
+  arguments. Other providers and routes keep the JSON shape.
 
 Both are JavaScript execution surfaces, not shell-command surfaces. Treat them
 as independent, differently-implemented features that happen to expose

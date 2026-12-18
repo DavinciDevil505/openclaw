@@ -1,4 +1,7 @@
-import { getPublishedRuntimeToolInputSchema } from "@openclaw/ai/internal/tool-schema";
+import {
+  getPublishedRuntimeToolInputSchema,
+  readResponsesFreeformToolFormat,
+} from "@openclaw/ai/internal/tool-schema";
 import { stableStringify } from "@openclaw/normalization-core";
 import { sha256Hex } from "@openclaw/normalization-core/node-crypto";
 import { normalizeTranscriptJsonValue } from "../../config/sessions/transcript-json-normalize.js";
@@ -10,6 +13,7 @@ import type { AnyAgentTool } from "../agent-tools.types.js";
 
 export type SessionToolDefinition = Pick<AnyAgentTool, "name" | "description" | "parameters"> & {
   mcpIdentity?: string | null;
+  freeform?: { pragma: string; sourceField: string };
 };
 
 export function isUnverifiedMcpName(name: string, identity?: string | null): boolean {
@@ -61,7 +65,8 @@ export function describeSessionToolDefinition(
   ) {
     return previous;
   }
-  const definition = { name, description, parameters, mcpIdentity };
+  const freeform = readResponsesFreeformToolFormat(parameters);
+  const definition = { name, description, parameters, mcpIdentity, ...(freeform && { freeform }) };
   if (published) {
     retainOwnedTranscriptPayload(parameters);
     normalizeTranscriptJsonValue({ definition }, "");

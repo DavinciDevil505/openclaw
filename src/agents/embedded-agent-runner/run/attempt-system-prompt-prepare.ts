@@ -114,6 +114,7 @@ export async function prepareEmbeddedAttemptSystemPrompt(params: {
   modelToolsEnabled: boolean;
   skillsPrompt: string;
   codeModeActive?: boolean;
+  codeModeFreeformExec?: boolean;
   codeModeShellAvailable?: () => boolean;
   getUsageRanking?: () => ToolUsageRankingSnapshot | undefined;
   webSearchUnconfigured?: () => boolean;
@@ -197,6 +198,7 @@ export async function prepareEmbeddedAttemptSystemPrompt(params: {
             catalogRef: params.toolSearchCatalogRef,
             agentId: params.setup.sessionAgentId,
             sessionKey: params.setup.sandboxSessionKey,
+            freeformExec: params.codeModeFreeformExec,
           },
           params.toolSearchCatalogRef?.current?.entries ?? [],
           params.getUsageRanking?.(),

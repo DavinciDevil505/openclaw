@@ -89,6 +89,7 @@ export type AgentHarnessToolSurfaceRuntimeParams = Omit<
   | "preparedToolOverrideAllowlist"
   | "loadsOnDemandTools"
   | "exactToolGrant"
+  | "freeformExec"
 > & {
   executeTool: NonNullable<OpenClawCodingToolsOptions["toolSearchCatalogExecutor"]>;
 };

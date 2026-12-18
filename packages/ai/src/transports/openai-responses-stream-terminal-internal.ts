@@ -40,6 +40,7 @@ import {
   OPENAI_RESPONSES_REASONING_REPLAY_BLOCK_META_KEY,
   type OpenAIResponsesReasoningReplayMetadata,
 } from "./openai-responses-contracts.js";
+import { readResponsesFreeformInput } from "./openai-responses-freeform-tools.js";
 import { normalizeOpenAIResponsesReasoningReplayItem } from "./openai-responses-replay.js";
 import type { ResponsesOutputTracker } from "./openai-responses-stream-slots-internal.js";
 import type { ResponsesStreamOptions } from "./openai-responses-stream-types-internal.js";
@@ -114,7 +115,11 @@ export function resolveCompletedResponsesToolCall(
   if (!name) {
     throw new Error("Responses stream completed tool call without a function name");
   }
-  const raw = streamed?.rawArguments ?? streamed?.arguments ?? item.arguments;
+  const raw =
+    streamed?.rawArguments ??
+    readResponsesFreeformInput(item) ??
+    streamed?.arguments ??
+    item.arguments;
   const argumentsValue = parseTerminalToolCallArguments(
     streamed?.arguments ?? item.arguments,
     "Responses stream completed tool call with invalid JSON arguments",
@@ -257,7 +262,7 @@ export function createResponsesTerminalController(params: {
     return contentIndex;
   };
   const emitToolCallCompletion = (
-    item: { type: "function_call"; id?: string; call_id?: string },
+    item: { type: "function_call"; id?: string; call_id?: string; input?: unknown },
     outputIndex: number | undefined,
     started: { block: ToolCall; contentIndex: number } | undefined,
     validated: Pick<ToolCall, "name" | "arguments" | "argumentsSignature" | "async">,

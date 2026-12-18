@@ -1,5 +1,9 @@
 import type { FunctionTool } from "openai/resources/responses/responses.js";
 import { resolveOpenAICompletionsCompat } from "../transports/openai-completions-compat.js";
+import {
+  projectResponsesFreeformTool,
+  type ResponsesFreeformTools,
+} from "../transports/openai-responses-freeform-tools.js";
 import type { Model, Tool } from "../types.js";
 import { sortPromptCacheToolsByName } from "../utils/prompt-cache-stability.js";
 import { extractToolSchemaModelCompat } from "./agent-tools-parameter-schema.js";
@@ -35,11 +39,15 @@ export function prepareResponsesTools(
   strict: false | undefined,
   model?: Model,
   mutableParameters?: boolean,
+  freeformTools?: ResponsesFreeformTools,
 ) {
   const prepared = prepareOpenAITools(tools);
   return {
     projection: prepared.projection,
-    tools: convertPreparedResponsesTools(prepared, strict, model, mutableParameters),
+    tools: convertPreparedResponsesTools(prepared, strict, model, mutableParameters).map((tool) => {
+      const format = freeformTools?.get(tool.name);
+      return format ? projectResponsesFreeformTool(tool.name, tool.description, format) : tool;
+    }),
   };
 }
 

@@ -27,7 +27,7 @@ import {
   createResponsesStreamWithRecovery,
   createResponsesItemConflictRecovery,
 } from "../transports/openai-responses-replay-internal.js";
-import { hasOnlyResponsesFunctionTools } from "../transports/openai-responses-stream-errors.js";
+import { hasOnlyResponsesClientTools } from "../transports/openai-responses-stream-errors.js";
 import { processResponsesStream } from "../transports/openai-responses-stream-internal.js";
 import type { ResponsesStreamOptions } from "../transports/openai-responses-stream-types-internal.js";
 import {
@@ -342,7 +342,7 @@ export async function runResponsesStreamLifecycle<TApi extends Api>(params: {
         responseTier ?? resolveOpenAIRequestTierForPricing(requestedTier, model, client.baseURL),
       onServiceTier: (responseTier, response) =>
         responsesServiceTierObserver.observe(options, requestedTier, responseTier, response),
-      canRetryIdentityConflict: () => hasOnlyResponsesFunctionTools(admittedRequest),
+      canRetryIdentityConflict: () => hasOnlyResponsesClientTools(admittedRequest),
       reasoningReplayMetadata: buildOpenAIResponsesReasoningReplayMetadata(model, {
         sessionId: options?.sessionId,
       }),
